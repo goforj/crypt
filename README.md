@@ -64,33 +64,39 @@ package main
 
 import (
 	"fmt"
+	"log"
 
 	"github.com/goforj/crypt"
 )
 
+// main encrypts and decrypts a value with its own cipher.
 func main() {
-	appKey := "base64:..." // 16-byte (AES-128) or 32-byte (AES-256) key after decoding.
+	// Generate a key for this run. Applications keep their key to decrypt later.
+	appKey, err := crypt.GenerateAppKey()
+	if err != nil {
+		log.Fatal(err)
+	}
 	key, err := crypt.ReadAppKey(appKey)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 
 	c, err := crypt.New(key)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 
-	ciphertext, err := c.Encrypt("secret")
+	// Keep the ciphertext wherever the original value would otherwise be stored.
+	ciphertext, err := c.Encrypt("delivery note")
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-
 	plaintext, err := c.Decrypt(ciphertext)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-
-	fmt.Println(plaintext) // "secret"
+	fmt.Println(plaintext)
+	// Output: delivery note
 }
 ```
 
@@ -103,18 +109,35 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 
 	"github.com/goforj/crypt"
 )
 
+// main uses the application key through the package helpers.
 func main() {
-	_ = os.Setenv("APP_KEY", "base64:...")
+	// Generate a key for this run. Applications keep their key to decrypt later.
+	appKey, err := crypt.GenerateAppKey()
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	ciphertext, _ := crypt.Encrypt("secret")
-	plaintext, _ := crypt.Decrypt(ciphertext)
+	// Set the key before the first call to a package-level helper.
+	if err := os.Setenv("APP_KEY", appKey); err != nil {
+		log.Fatal(err)
+	}
 
-	fmt.Println(plaintext) // "secret"
+	ciphertext, err := crypt.Encrypt("delivery note")
+	if err != nil {
+		log.Fatal(err)
+	}
+	plaintext, err := crypt.Decrypt(ciphertext)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(plaintext)
+	// Output: delivery note
 }
 ```
 
