@@ -96,7 +96,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println(plaintext)
-	// Output: delivery note
+	// delivery note
 }
 ```
 
@@ -137,7 +137,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println(plaintext)
-	// Output: delivery note
+	// delivery note
 }
 ```
 
