@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/goforj/crypt"
+	_ "goforj.dev/crypt"
 	_ "github.com/goforj/godump"
 )
 

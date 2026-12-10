@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-    <a href="https://pkg.go.dev/github.com/goforj/crypt"><img src="https://pkg.go.dev/badge/github.com/goforj/crypt.svg" alt="Go Reference"></a>
+    <a href="https://pkg.go.dev/goforj.dev/crypt"><img src="https://pkg.go.dev/badge/goforj.dev/crypt.svg" alt="Go Reference"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
     <a href="https://github.com/goforj/crypt/actions"><img src="https://github.com/goforj/crypt/actions/workflows/test.yml/badge.svg" alt="Go Test"></a>
     <a href="https://golang.org"><img src="https://img.shields.io/badge/go-1.24+-blue?logo=go" alt="Go version"></a>
@@ -31,7 +31,7 @@
 ## Install
 
 ```bash
-go get github.com/goforj/crypt
+go get goforj.dev/crypt
 ```
 
 # Features
@@ -66,7 +66,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/goforj/crypt"
+	"goforj.dev/crypt"
 )
 
 // main encrypts and decrypts a value with its own cipher.
@@ -112,7 +112,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/goforj/crypt"
+	"goforj.dev/crypt"
 )
 
 // main uses the application key through the package helpers.

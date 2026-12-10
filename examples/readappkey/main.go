@@ -8,7 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 
-	"github.com/goforj/crypt"
+	"goforj.dev/crypt"
 	"github.com/goforj/godump"
 )
 

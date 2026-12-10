@@ -1,10 +1,10 @@
-module github.com/goforj/crypt/examples
+module goforj.dev/crypt/examples
 
 go 1.24.4
 
-replace github.com/goforj/crypt => ./..
+replace goforj.dev/crypt => ./..
 
 require (
-	github.com/goforj/crypt v0.0.0-00010101000000-000000000000
+	goforj.dev/crypt v1.3.0
 	github.com/goforj/godump v1.10.0
 )
