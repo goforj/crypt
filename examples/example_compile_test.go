@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	_ "goforj.dev/crypt"
-	_ "github.com/goforj/godump"
+	_ "goforj.dev/godump"
 )
 
 // TestExamplesBuild removes build constraints through overlays and compiles every generated program.

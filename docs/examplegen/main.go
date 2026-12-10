@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
@@ -456,7 +457,7 @@ func writeMain(base string, fd *FuncDoc, importPath string) error {
 			imports["path/filepath"] = true
 		}
 		if strings.Contains(ex.Code, "godump.") {
-			imports["github.com/goforj/godump"] = true
+			imports["goforj.dev/godump"] = true
 		}
 		if strings.Contains(ex.Code, "rand.") {
 			imports["crypto/rand"] = true
@@ -522,7 +523,11 @@ func writeMain(base string, fd *FuncDoc, importPath string) error {
 
 	buf.WriteString("}\n")
 
-	return os.WriteFile(filepath.Join(dir, "main.go"), buf.Bytes(), 0o644)
+	source, err := format.Source(buf.Bytes())
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "main.go"), source, 0o644)
 }
 
 // isThirdPartyImport separates module dependencies from Go standard-library imports.

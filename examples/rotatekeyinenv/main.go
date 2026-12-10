@@ -6,7 +6,7 @@ package main
 
 import (
 	"goforj.dev/crypt"
-	"github.com/goforj/godump"
+	"goforj.dev/godump"
 
 	"os"
 	"path/filepath"
