@@ -5,8 +5,8 @@
 package main
 
 import (
-	"github.com/goforj/crypt"
-	"github.com/goforj/godump"
+	"goforj.dev/crypt"
+	"goforj.dev/godump"
 
 	"os"
 	"path/filepath"

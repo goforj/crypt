@@ -5,8 +5,8 @@
 package main
 
 import (
-	"github.com/goforj/crypt"
-	"github.com/goforj/godump"
+	"goforj.dev/crypt"
+	"goforj.dev/godump"
 )
 
 // main keeps the generated API example executable so documentation drift fails during compilation.
