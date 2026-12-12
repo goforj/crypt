@@ -1,3 +1,3 @@
-module goforj.dev/crypt
+module goforj.dev/crypt/v2
 
-go 1.24.4
+go 1.27.0

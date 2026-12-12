@@ -7,21 +7,20 @@ package main
 import (
 	"fmt"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 )
 
 // main runs the documented example.
 func main() {
-	// NewFromKey accepts a base64-prefixed application key and optional previous
-	// keys in the same format. Only the current key encrypts new values.
-	// Use New for raw key bytes or NewFromEnv for APP_KEY and APP_PREVIOUS_KEYS.
+	// New accepts base64-prefixed strings or raw AES key bytes. Supply all keys
+	// in the same form. Only the first key encrypts new values.
 
 	// Example: read a note after key rotation
-	previous, err := crypt.GenerateAppKey()
+	previous, err := crypt.GenerateKey()
 	if err != nil {
 		panic(err)
 	}
-	writer, err := crypt.NewFromKey(previous)
+	writer, err := crypt.New(previous)
 	if err != nil {
 		panic(err)
 	}
@@ -29,15 +28,15 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	current, err := crypt.GenerateAppKey()
+	current, err := crypt.GenerateKey()
 	if err != nil {
 		panic(err)
 	}
-	reader, err := crypt.NewFromKey(current, previous)
+	reader, err := crypt.New(current, previous)
 	if err != nil {
 		panic(err)
 	}
-	plaintext, err := reader.Decrypt(note)
+	plaintext, err := reader.Decrypt[string](note)
 	if err != nil {
 		panic(err)
 	}

@@ -7,17 +7,17 @@ package main
 import (
 	"fmt"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 
 	"strings"
 )
 
 // main runs the documented example.
 func main() {
-	// GenerateAppKey generates a random AES-256 key using the base64-prefixed APP_KEY syntax.
+	// GenerateKey returns a random AES-256 key in the base64-prefixed application format.
 
 	// Example: check the format without printing the key
-	key, err := crypt.GenerateAppKey()
+	key, err := crypt.GenerateKey()
 	if err != nil {
 		panic(err)
 	}

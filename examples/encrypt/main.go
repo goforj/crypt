@@ -7,18 +7,19 @@ package main
 import (
 	"fmt"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 
 	"os"
 )
 
 // main runs the documented example.
 func main() {
-	// Encrypt encrypts plaintext with APP_KEY using the hex-MAC CBC envelope.
-	// The envelope signs the base64 IV and ciphertext, encodes the MAC as lowercase hex, and includes an empty tag.
+	// Encrypt uses APP_KEY to encrypt a string, a byte slice, or a JSON value.
+	// Built-in strings and byte slices are stored verbatim. Other types, including
+	// defined types, use encoding/json.
 
 	// Example: encrypt a note with APP_KEY
-	key, err := crypt.GenerateAppKey()
+	key, err := crypt.GenerateKey()
 	if err != nil {
 		panic(err)
 	}

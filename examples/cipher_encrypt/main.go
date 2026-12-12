@@ -5,20 +5,17 @@
 package main
 
 import (
-	"crypto/rand"
 	"fmt"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 )
 
 // main runs the documented example.
 func main() {
-	// Encrypt encrypts plaintext with the Cipher's current key using the hex-MAC CBC envelope.
-	// The envelope signs the base64 IV and ciphertext, encodes the MAC as lowercase hex, and includes an empty tag.
+	// Encrypt writes the same format as the package function using this cipher's current key.
 
-	// Example: encrypt with raw key bytes
-	key := make([]byte, 32)
-	_, err := rand.Read(key)
+	// Example: store and recover a delivery preference
+	key, err := crypt.GenerateKey()
 	if err != nil {
 		panic(err)
 	}
@@ -26,10 +23,14 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	encrypted, err := c.Encrypt("delivery note")
+	encrypted, err := c.Encrypt(map[string]string{"delivery": "pickup"})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(encrypted != "")
-	// true
+	preferences, err := c.Decrypt[map[string]string](encrypted)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(preferences["delivery"])
+	// pickup
 }

@@ -1,7 +1,7 @@
-module goforj.dev/crypt/examples
+module goforj.dev/crypt/v2/examples
 
-go 1.24.4
+go 1.27.0
 
-replace goforj.dev/crypt => ./..
+replace goforj.dev/crypt/v2 => ./..
 
-require goforj.dev/crypt v1.3.0
+require goforj.dev/crypt/v2 v2.0.0

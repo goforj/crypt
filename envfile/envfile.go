@@ -1,7 +1,9 @@
-package crypt
+// Package envfile resets or rotates application keys in local environment files.
+package envfile
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"goforj.dev/crypt/v2/internal/appkey"
 )
 
 const (
@@ -118,89 +122,42 @@ func (osEnvFileSystem) Open(name string) (envSyncFile, error) {
 	return os.Open(name)
 }
 
-// GenerateKeyToEnv creates a new APP_KEY and destructively clears APP_PREVIOUS_KEYS.
+// Reset creates a new APP_KEY and destructively clears APP_PREVIOUS_KEYS.
 //
-// This operation is a reset, not a graceful rotation. Existing ciphertext that
-// requires a cleared previous key becomes unreadable; use RotateKeyInEnv to retain
-// decryption history. New files use mode 0600, while existing file permissions are
+// Use Rotate to retain decryption history. Reset removes the old keys
+// and can make existing ciphertext unreadable. New files use mode 0600, while existing file permissions are
 // preserved. Final-component symlinks are rejected. If the atomic rename commits but
 // syncing its directory fails, the installed key is returned together with the error.
-// @group Key management
-// @behavior mutates-filesystem
-//
-// Example: initialize a new temporary file
-//
-//	dir, err := os.MkdirTemp("", "crypt-example-*")
-//	if err != nil {
-//		panic(err)
-//	}
-//	defer os.RemoveAll(dir)
-//	envPath := filepath.Join(dir, ".env")
-//	key, err := crypt.GenerateKeyToEnv(envPath)
-//	if err != nil {
-//		panic(err)
-//	}
-//	fmt.Println(key != "")
-//	// true
-func GenerateKeyToEnv(envPath string) (string, error) {
+func Reset(envPath string) (string, error) {
 	normalizedPath, unlock, err := lockEnvPath(envPath)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
 
-	return generateKeyToEnv(osEnvFileSystem{}, normalizedPath, randomSource{})
+	return generateKeyToEnv(osEnvFileSystem{}, normalizedPath, readerSource{reader: rand.Reader})
 }
 
-// RotateKeyInEnv writes a new APP_KEY and prepends the old key to APP_PREVIOUS_KEYS.
+// Rotate writes a new APP_KEY and prepends the old key to APP_PREVIOUS_KEYS.
 //
 // Same-path calls are serialized within this process so concurrent rotations retain
 // every key. Atomic replacement prevents partial files, but unrelated processes must
 // still coordinate their read-modify-write operations with the caller. If the atomic
 // rename commits but syncing its directory fails, the installed key is returned with
 // the error so callers do not lose track of active key material.
-// @group Key management
-// @behavior mutates-filesystem
-//
-// Example: rotate an application key in a temporary file
-//
-//	dir, err := os.MkdirTemp("", "crypt-example-*")
-//	if err != nil {
-//		panic(err)
-//	}
-//	defer os.RemoveAll(dir)
-//	envPath := filepath.Join(dir, ".env")
-//	key, err := crypt.GenerateKeyToEnv(envPath)
-//	if err != nil {
-//		panic(err)
-//	}
-//	next, err := crypt.RotateKeyInEnv(envPath)
-//	if err != nil {
-//		panic(err)
-//	}
-//	fmt.Println(next != key)
-//	// true
-func RotateKeyInEnv(envPath string) (string, error) {
+func Rotate(envPath string) (string, error) {
 	normalizedPath, unlock, err := lockEnvPath(envPath)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
 
-	return rotateKeyInEnv(osEnvFileSystem{}, normalizedPath, randomSource{})
+	return rotateKeyInEnv(osEnvFileSystem{}, normalizedPath, readerSource{reader: rand.Reader})
 }
 
 // entropySource supplies application keys while allowing deterministic failure injection.
 type entropySource interface {
 	Generate() (string, error)
-}
-
-// randomSource uses the package's cryptographically secure key generator.
-type randomSource struct{}
-
-// Generate creates one fresh application key from crypto/rand.
-func (randomSource) Generate() (string, error) {
-	return GenerateAppKey()
 }
 
 // readerSource adapts an io.Reader to entropySource for deterministic internal tests.
@@ -210,7 +167,7 @@ type readerSource struct {
 
 // Generate creates an application key from the injected reader.
 func (source readerSource) Generate() (string, error) {
-	return generateAppKey(source.reader)
+	return appkey.Generate(source.reader)
 }
 
 // lockEnvPath normalizes and locks a path until the returned release function runs.
@@ -256,7 +213,7 @@ func generateKeyToEnv(fileSystem envFileSystem, envPath string, entropy entropyS
 	if err != nil {
 		return "", err
 	}
-	if _, err := ReadAppKey(key); err != nil {
+	if _, err := appkey.Parse(key); err != nil {
 		return "", fmt.Errorf("generated application key is invalid: %w", err)
 	}
 	snapshot.document.set(appKeyName, key)
@@ -279,7 +236,7 @@ func rotateKeyInEnv(fileSystem envFileSystem, envPath string, entropy entropySou
 	}
 	current, previous := snapshot.document.keys()
 	if current == "" {
-		return "", fmt.Errorf("%w: APP_KEY not found; cannot rotate", ErrInvalidKey)
+		return "", fmt.Errorf("%w: APP_KEY not found; cannot rotate", appkey.ErrInvalidKey)
 	}
 	if err := validateRotationKeys(current, previous); err != nil {
 		return "", err
@@ -289,7 +246,7 @@ func rotateKeyInEnv(fileSystem envFileSystem, envPath string, entropy entropySou
 	if err != nil {
 		return "", err
 	}
-	if _, err := ReadAppKey(newKey); err != nil {
+	if _, err := appkey.Parse(newKey); err != nil {
 		return "", fmt.Errorf("generated application key is invalid: %w", err)
 	}
 	snapshot.document.set(appKeyName, newKey)
@@ -304,13 +261,13 @@ func rotateKeyInEnv(fileSystem envFileSystem, envPath string, entropy entropySou
 	return newKey, nil
 }
 
-// validateRotationKeys prevents a successful rotation from preserving history that NewFromEnv cannot parse.
+// validateRotationKeys prevents a successful rotation from preserving history that FromEnv cannot parse.
 func validateRotationKeys(current, previous string) error {
-	if _, err := ReadAppKey(current); err != nil {
+	if _, err := appkey.Parse(current); err != nil {
 		return fmt.Errorf("cannot rotate invalid APP_KEY: %w", err)
 	}
-	for index, key := range splitAndTrim(previous) {
-		if _, err := ReadAppKey(key); err != nil {
+	for index, key := range appkey.Split(previous) {
+		if _, err := appkey.Parse(key); err != nil {
 			return fmt.Errorf("cannot rotate invalid APP_PREVIOUS_KEYS entry at index %d: %w", index, err)
 		}
 	}
@@ -668,7 +625,7 @@ func isEnvKeyPart(value byte) bool {
 func prependUnique(current string, previous string) string {
 	keys := make([]string, 0, 1+strings.Count(previous, ","))
 	seen := make(map[string]struct{})
-	for _, key := range append([]string{current}, splitAndTrim(previous)...) {
+	for _, key := range append([]string{current}, appkey.Split(previous)...) {
 		if key == "" {
 			continue
 		}
@@ -679,30 +636,4 @@ func prependUnique(current string, previous string) string {
 		keys = append(keys, key)
 	}
 	return strings.Join(keys, ",")
-}
-
-// splitAndTrim normalizes the comma-delimited previous-key syntax without imposing a count limit.
-func splitAndTrim(value string) []string {
-	if value == "" {
-		return nil
-	}
-	segments := strings.Split(value, ",")
-	keys := make([]string, 0, len(segments))
-	for _, segment := range segments {
-		segment = strings.TrimSpace(segment)
-		if segment != "" {
-			keys = append(keys, segment)
-		}
-	}
-	return keys
-}
-
-// readEnvKeys retains a focused internal reader for tests and callers inside this package.
-func readEnvKeys(envPath string) (current string, previous string, err error) {
-	snapshot, err := loadEnvFile(osEnvFileSystem{}, envPath)
-	if err != nil {
-		return "", "", err
-	}
-	current, previous = snapshot.document.keys()
-	return current, previous, nil
 }

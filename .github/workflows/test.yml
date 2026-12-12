@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go-version: ["1.24.4", stable]
+        go-version: ["1.27.0", stable]
         goarch: [amd64, "386"]
 
     steps:
