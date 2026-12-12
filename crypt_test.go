@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"goforj.dev/crypt/v2/internal/appkey"
 )
 
 const (
@@ -20,6 +22,13 @@ const (
 	key128Hex    = "000102030405060708090a0b0c0d0e0f"
 	key256Hex    = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 )
+
+// historicalPayload models v1 ciphertext in compatibility tests only.
+type historicalPayload struct {
+	IV    string `json:"iv"`
+	Value string `json:"value"`
+	MAC   string `json:"mac"`
+}
 
 // hexMACFixture records independently derived vectors for the current CBC envelope.
 type hexMACFixture struct {
@@ -122,13 +131,13 @@ func fixtureIV(t *testing.T) []byte {
 // generatedKeyPair returns both representations used by env and instance APIs.
 func generatedKeyPair(t *testing.T) ([]byte, string) {
 	t.Helper()
-	encoded, err := GenerateAppKey()
+	encoded, err := GenerateKey()
 	if err != nil {
-		t.Fatalf("GenerateAppKey: %v", err)
+		t.Fatalf("GenerateKey: %v", err)
 	}
-	key, err := ReadAppKey(encoded)
+	key, err := appkey.Parse(encoded)
 	if err != nil {
-		t.Fatalf("ReadAppKey: %v", err)
+		t.Fatalf("parse key: %v", err)
 	}
 	return key, encoded
 }
@@ -166,51 +175,14 @@ func requireHexMACEnvelope(t *testing.T, encoded string) {
 	}
 }
 
-// TestGenerateAppKeyAndReadAppKey guards supported key generation and parsing against regressions.
-func TestGenerateAppKeyAndReadAppKey(t *testing.T) {
+// TestGenerateKey checks the generated application key's format and length.
+func TestGenerateKey(t *testing.T) {
 	key, encoded := generatedKeyPair(t)
 	if len(key) != 32 {
-		t.Fatalf("GenerateAppKey decoded to %d bytes", len(key))
+		t.Fatalf("GenerateKey decoded to %d bytes", len(key))
 	}
 	if !strings.HasPrefix(encoded, "base64:") {
-		t.Fatalf("GenerateAppKey returned unexpected syntax")
-	}
-
-	key128 := fixedKey(t, key128Hex)
-	parsed, err := ReadAppKey("base64:" + base64.StdEncoding.EncodeToString(key128))
-	if err != nil || !bytes.Equal(parsed, key128) {
-		t.Fatalf("ReadAppKey AES-128 = %x, %v", parsed, err)
-	}
-	nonCanonical := "base64:AAAAAAAAAAAAAAAAAAAAAB=="
-	parsed, err = ReadAppKey(nonCanonical)
-	if err != nil || !bytes.Equal(parsed, make([]byte, 16)) {
-		t.Fatalf("ReadAppKey historical base64 tolerance = %x, %v", parsed, err)
-	}
-}
-
-// TestReadAppKeyRejectsInvalidInputWithoutLeakingIt guards invalid-key errors against secret disclosure.
-func TestReadAppKeyRejectsInvalidInputWithoutLeakingIt(t *testing.T) {
-	secret := "DO-NOT-LEAK-this-secret"
-	tests := []string{
-		secret,
-		"base64:" + secret,
-		"base64:" + base64.StdEncoding.EncodeToString(make([]byte, 24)),
-	}
-	for _, input := range tests {
-		_, err := ReadAppKey(input)
-		if !errors.Is(err, ErrInvalidKey) {
-			t.Fatalf("ReadAppKey(%q) error = %v", input, err)
-		}
-		if strings.Contains(err.Error(), secret) {
-			t.Fatalf("ReadAppKey error leaked key input: %v", err)
-		}
-	}
-}
-
-// TestGenerateAppKeyEntropyFailure guards propagation of cryptographic entropy failures.
-func TestGenerateAppKeyEntropyFailure(t *testing.T) {
-	if _, err := generateAppKey(failingReader{}); !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("generateAppKey error = %v", err)
+		t.Fatalf("GenerateKey returned unexpected syntax")
 	}
 }
 
@@ -221,33 +193,33 @@ func TestEnvironmentKeyReaders(t *testing.T) {
 	t.Setenv("APP_KEY", firstEncoded)
 	t.Setenv("APP_PREVIOUS_KEYS", "  "+firstEncoded+" , , "+secondEncoded+", ")
 
-	current, err := GetAppKey()
+	current, err := currentKey()
 	if err != nil || !bytes.Equal(current, first) {
-		t.Fatalf("GetAppKey = %x, %v", current, err)
+		t.Fatalf("currentKey = %x, %v", current, err)
 	}
-	previous, err := GetPreviousAppKeys()
+	previous, err := previousKeys()
 	if err != nil {
-		t.Fatalf("GetPreviousAppKeys: %v", err)
+		t.Fatalf("previousKeys: %v", err)
 	}
 	if len(previous) != 2 || !bytes.Equal(previous[0], first) || !bytes.Equal(previous[1], second) {
-		t.Fatalf("GetPreviousAppKeys returned unexpected keys")
+		t.Fatalf("previousKeys returned unexpected keys")
 	}
 }
 
 // TestEnvironmentKeyReaderErrors guards missing and malformed environment key error identities.
 func TestEnvironmentKeyReaderErrors(t *testing.T) {
 	t.Setenv("APP_KEY", "")
-	if _, err := GetAppKey(); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("GetAppKey error = %v", err)
+	if _, err := currentKey(); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("currentKey error = %v", err)
 	}
 	t.Setenv("APP_PREVIOUS_KEYS", "bad-key")
-	if _, err := GetPreviousAppKeys(); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("GetPreviousAppKeys error = %v", err)
+	if _, err := previousKeys(); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("previousKeys error = %v", err)
 	}
 	t.Setenv("APP_PREVIOUS_KEYS", "")
-	keys, err := GetPreviousAppKeys()
+	keys, err := previousKeys()
 	if err != nil || keys != nil {
-		t.Fatalf("empty GetPreviousAppKeys = %#v, %v", keys, err)
+		t.Fatalf("empty previousKeys = %#v, %v", keys, err)
 	}
 }
 
@@ -257,7 +229,7 @@ func TestGlobalAPIsPropagateEnvironmentErrors(t *testing.T) {
 	t.Setenv("APP_PREVIOUS_KEYS", "")
 	for name, call := range map[string]func() error{
 		"new": func() error {
-			_, err := NewFromEnv()
+			_, err := FromEnv()
 			return err
 		},
 		"encrypt": func() error {
@@ -265,7 +237,7 @@ func TestGlobalAPIsPropagateEnvironmentErrors(t *testing.T) {
 			return err
 		},
 		"decrypt": func() error {
-			_, err := Decrypt("ciphertext")
+			_, err := Decrypt[string]("ciphertext")
 			return err
 		},
 	} {
@@ -278,8 +250,8 @@ func TestGlobalAPIsPropagateEnvironmentErrors(t *testing.T) {
 
 	t.Setenv("APP_KEY", "base64:"+base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	t.Setenv("APP_PREVIOUS_KEYS", "invalid")
-	if _, err := NewFromEnv(); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("NewFromEnv previous-key error = %v", err)
+	if _, err := FromEnv(); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("FromEnv previous-key error = %v", err)
 	}
 }
 
@@ -323,15 +295,15 @@ func TestNewValidatesAndCopiesKeys(t *testing.T) {
 	}
 }
 
-// TestNewFromEnv guards construction from current and previous environment keys.
-func TestNewFromEnv(t *testing.T) {
+// TestFromEnv guards construction from current and previous environment keys.
+func TestFromEnv(t *testing.T) {
 	_, current := generatedKeyPair(t)
 	_, previous := generatedKeyPair(t)
 	t.Setenv("APP_KEY", current)
 	t.Setenv("APP_PREVIOUS_KEYS", previous)
-	cipher, err := NewFromEnv()
+	cipher, err := FromEnv()
 	if err != nil || cipher == nil || len(cipher.previousKeys) != 1 {
-		t.Fatalf("NewFromEnv = %#v, %v", cipher, err)
+		t.Fatalf("FromEnv = %#v, %v", cipher, err)
 	}
 }
 
@@ -341,7 +313,7 @@ func TestCipherNilReceiver(t *testing.T) {
 	if _, err := cipher.Encrypt("x"); !errors.Is(err, errNilCipher) {
 		t.Fatalf("Cipher.Encrypt error = %v", err)
 	}
-	if _, err := cipher.Decrypt("x"); !errors.Is(err, errNilCipher) {
+	if _, err := cipher.Decrypt[string]("x"); !errors.Is(err, errNilCipher) {
 		t.Fatalf("Cipher.Decrypt error = %v", err)
 	}
 }
@@ -355,7 +327,7 @@ func TestCipherZeroValueReturnsInvalidKey(t *testing.T) {
 			return err
 		},
 		"decrypt": func() error {
-			_, err := cipher.Decrypt("malformed")
+			_, err := cipher.Decrypt[string]("malformed")
 			return err
 		},
 	} {
@@ -368,7 +340,7 @@ func TestCipherZeroValueReturnsInvalidKey(t *testing.T) {
 
 	cipher.key = make([]byte, 16)
 	cipher.previousKeys = [][]byte{nil}
-	if _, err := cipher.Decrypt(base64MACFixtures[0].ciphertext); !errors.Is(err, ErrInvalidKey) {
+	if _, err := cipher.Decrypt[string](base64MACFixtures[0].ciphertext); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("invalid previous key error = %v", err)
 	}
 }
@@ -401,7 +373,7 @@ func TestBase64MACReadPreservesHistoricalWhitespaceTolerance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode fixture: %v", err)
 	}
-	var payload EncryptedPayload
+	var payload historicalPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		t.Fatalf("decode fixture JSON: %v", err)
 	}
@@ -436,9 +408,9 @@ func TestHexMACFixturesMatchExactWireContract(t *testing.T) {
 	}
 }
 
-// TestPayloadStructShapeAndEmissionFields guards source compatibility and format-specific envelope fields.
+// TestPayloadStructShapeAndEmissionFields guards format-specific envelope fields.
 func TestPayloadStructShapeAndEmissionFields(t *testing.T) {
-	_ = EncryptedPayload{"iv", "value", "mac"}
+
 	key := fixedKey(t, key256Hex)
 
 	base64MAC := base64MACFixtures[0].ciphertext
@@ -478,7 +450,7 @@ func TestPublicEncryptionAPIsWriteHexMACAndRoundTrip(t *testing.T) {
 
 	writers := []struct {
 		name  string
-		write func(string) (string, error)
+		write func(any) (string, error)
 	}{
 		{name: "global", write: Encrypt},
 		{name: "instance", write: cipher.Encrypt},
@@ -491,11 +463,11 @@ func TestPublicEncryptionAPIsWriteHexMACAndRoundTrip(t *testing.T) {
 				t.Fatalf("encrypt: %v", err)
 			}
 			requireHexMACEnvelope(t, encoded)
-			got, err := cipher.Decrypt(encoded)
+			got, err := cipher.Decrypt[string](encoded)
 			if err != nil || got != "Go + CBC 🔐" {
 				t.Fatalf("instance decrypt = %q, %v", got, err)
 			}
-			got, err = Decrypt(encoded)
+			got, err = Decrypt[string](encoded)
 			if err != nil || got != "Go + CBC 🔐" {
 				t.Fatalf("global decrypt = %q, %v", got, err)
 			}
@@ -520,7 +492,7 @@ func TestDecryptUsesPreviousKeysForBothFormats(t *testing.T) {
 		{ciphertext: base64MACFixtures[0].ciphertext, plaintext: base64MACFixtures[0].plaintext},
 		{ciphertext: hexMACFixtures[5].ciphertext, plaintext: hexMACFixtures[5].plaintext},
 	} {
-		got, err := cipher.Decrypt(fixture.ciphertext)
+		got, err := cipher.Decrypt[string](fixture.ciphertext)
 		if err != nil || got != fixture.plaintext {
 			t.Fatalf("previous-key decrypt = %q, %v", got, err)
 		}
@@ -534,7 +506,7 @@ func TestDecryptWrongKeyReturnsAuthenticationSentinel(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	for _, encoded := range []string{base64MACFixtures[0].ciphertext, hexMACFixtures[4].ciphertext} {
-		_, err := cipher.Decrypt(encoded)
+		_, err := cipher.Decrypt[string](encoded)
 		if err != ErrAuthentication {
 			t.Fatalf("wrong-key error = %v, want exact ErrAuthentication", err)
 		}
@@ -582,7 +554,7 @@ func TestDecryptTamperingReturnsAuthenticationSentinel(t *testing.T) {
 				copyEnvelope[field] = value
 			}
 			mutate(copyEnvelope)
-			if _, err := cipher.Decrypt(encodeTestEnvelope(t, copyEnvelope)); err != ErrAuthentication {
+			if _, err := cipher.Decrypt[string](encodeTestEnvelope(t, copyEnvelope)); err != ErrAuthentication {
 				t.Fatalf("tampered error = %v", err)
 			}
 		})
@@ -619,7 +591,7 @@ func TestDecryptRejectsMalformedPayloadsWithoutPanicking(t *testing.T) {
 	}
 	for name, encoded := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := cipher.Decrypt(encoded)
+			_, err := cipher.Decrypt[string](encoded)
 			if !errors.Is(err, ErrInvalidPayload) {
 				t.Fatalf("malformed payload error = %v", err)
 			}
@@ -663,7 +635,7 @@ func TestDecryptAuthenticatedInvalidPadding(t *testing.T) {
 	}
 	ciphertext := make([]byte, len(invalidPadded))
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, invalidPadded)
-	payload := EncryptedPayload{
+	payload := historicalPayload{
 		IV:    base64.StdEncoding.EncodeToString(iv),
 		Value: base64.StdEncoding.EncodeToString(ciphertext),
 		MAC:   base64.StdEncoding.EncodeToString(computeHMACSHA256Parts(key, iv, ciphertext)),
@@ -705,7 +677,7 @@ func TestNoArbitraryPlaintextLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encrypt large payload: %v", err)
 	}
-	got, err := cipher.Decrypt(encoded)
+	got, err := cipher.Decrypt[string](encoded)
 	if err != nil || got != plaintext {
 		t.Fatalf("large round trip length = %d, %v", len(got), err)
 	}
@@ -731,7 +703,7 @@ func TestCipherConcurrentUse(t *testing.T) {
 				errorsSeen <- err
 				return
 			}
-			plaintext, err := cipher.Decrypt(encoded)
+			plaintext, err := cipher.Decrypt[string](encoded)
 			if err != nil {
 				errorsSeen <- err
 				return
@@ -775,6 +747,12 @@ func FuzzCipherDecryptNeverPanics(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, payload string) {
-		_, _ = cipher.Decrypt(payload)
+		_, _ = cipher.Decrypt[string](payload)
 	})
+}
+
+// decryptWithKey reads string fixtures through the production envelope parser.
+func decryptWithKey(key []byte, encodedPayload string) (string, error) {
+	plaintext, err := decryptWithCandidateKeys(key, nil, encodedPayload)
+	return string(plaintext), err
 }

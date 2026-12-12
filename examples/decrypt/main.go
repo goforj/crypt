@@ -7,17 +7,19 @@ package main
 import (
 	"fmt"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 
 	"os"
 )
 
 // main runs the documented example.
 func main() {
-	// Decrypt decrypts either supported payload format using APP_KEY and APP_PREVIOUS_KEYS.
+	// Decrypt authenticates with APP_KEY or a previous key and returns the requested type.
+	// Use string or []byte for the raw plaintext. Other types use json.Unmarshal.
+	// On failure the result is the zero value of T.
 
 	// Example: read an encrypted note
-	key, err := crypt.GenerateAppKey()
+	key, err := crypt.GenerateKey()
 	if err != nil {
 		panic(err)
 	}
@@ -28,7 +30,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	note, err := crypt.Decrypt(encrypted)
+	note, err := crypt.Decrypt[string](encrypted)
 	if err != nil {
 		panic(err)
 	}

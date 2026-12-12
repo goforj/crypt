@@ -1,16 +1,20 @@
-package crypt
+package envfile
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+
+	"goforj.dev/crypt/v2/internal/appkey"
 )
 
 // staticEntropy returns one deterministic key or a configured failure.
@@ -255,13 +259,13 @@ func assertNoEnvTemps(t *testing.T, envPath string) {
 	}
 }
 
-// TestGenerateKeyToEnvCreatesSecureFile guards secure defaults for newly created env files.
-func TestGenerateKeyToEnvCreatesSecureFile(t *testing.T) {
+// TestResetCreatesSecureFile guards secure defaults for newly created env files.
+func TestResetCreatesSecureFile(t *testing.T) {
 	directory := t.TempDir()
 	envPath := filepath.Join(directory, ".env")
-	key, err := GenerateKeyToEnv(envPath)
+	key, err := Reset(envPath)
 	if err != nil {
-		t.Fatalf("GenerateKeyToEnv: %v", err)
+		t.Fatalf("Reset: %v", err)
 	}
 	if got := readTestEnv(t, envPath); got != "APP_KEY="+key+"\n" {
 		t.Fatalf("new env content = %q", got)
@@ -276,8 +280,8 @@ func TestGenerateKeyToEnvCreatesSecureFile(t *testing.T) {
 	assertNoEnvTemps(t, envPath)
 }
 
-// TestGenerateKeyToEnvIsDestructiveButFormattingPreserving guards reset semantics without formatting drift.
-func TestGenerateKeyToEnvIsDestructiveButFormattingPreserving(t *testing.T) {
+// TestResetIsDestructiveButFormattingPreserving guards reset semantics without formatting drift.
+func TestResetIsDestructiveButFormattingPreserving(t *testing.T) {
 	envPath := writeTestEnv(t,
 		"# keep\r\nexport APP_KEY = \"old\" # primary\r\nFOO = 'bar'\r\n APP_PREVIOUS_KEYS = 'old-a' # history\r\n# APP_PREVIOUS_KEYS=example\r\nAPP_PREVIOUS_KEYS=old-b\r\n",
 		0o640,
@@ -287,9 +291,9 @@ func TestGenerateKeyToEnvIsDestructiveButFormattingPreserving(t *testing.T) {
 		t.Fatalf("stat original: %v", err)
 	}
 
-	key, err := GenerateKeyToEnv(envPath)
+	key, err := Reset(envPath)
 	if err != nil {
-		t.Fatalf("GenerateKeyToEnv: %v", err)
+		t.Fatalf("Reset: %v", err)
 	}
 	want := "# keep\r\nexport APP_KEY = \"" + key + "\" # primary\r\nFOO = 'bar'\r\n# APP_PREVIOUS_KEYS=example\r\n"
 	if got := readTestEnv(t, envPath); got != want {
@@ -303,12 +307,12 @@ func TestGenerateKeyToEnvIsDestructiveButFormattingPreserving(t *testing.T) {
 		t.Fatalf("existing env mode = %o", after.Mode().Perm())
 	}
 	if os.SameFile(before, after) {
-		t.Fatal("GenerateKeyToEnv did not install an atomic replacement")
+		t.Fatal("Reset did not install an atomic replacement")
 	}
 }
 
-// TestRotateKeyInEnvPreservesFormattingAndCanonicalizesDuplicates guards rotation formatting and duplicate handling.
-func TestRotateKeyInEnvPreservesFormattingAndCanonicalizesDuplicates(t *testing.T) {
+// TestRotatePreservesFormattingAndCanonicalizesDuplicates guards rotation formatting and duplicate handling.
+func TestRotatePreservesFormattingAndCanonicalizesDuplicates(t *testing.T) {
 	first := envTestKey(1)
 	ignored := envTestKey(2)
 	last := envTestKey(3)
@@ -331,8 +335,8 @@ func TestRotateKeyInEnvPreservesFormattingAndCanonicalizesDuplicates(t *testing.
 	}
 }
 
-// TestRotateKeyInEnvPreservesMissingTrailingNewline guards existing end-of-file formatting.
-func TestRotateKeyInEnvPreservesMissingTrailingNewline(t *testing.T) {
+// TestRotatePreservesMissingTrailingNewline guards existing end-of-file formatting.
+func TestRotatePreservesMissingTrailingNewline(t *testing.T) {
 	oldKey := envTestKey(1)
 	newKey := envTestKey(2)
 	envPath := writeTestEnv(t, "APP_KEY="+oldKey+"\nFOO=bar", 0o600)
@@ -345,8 +349,8 @@ func TestRotateKeyInEnvPreservesMissingTrailingNewline(t *testing.T) {
 	}
 }
 
-// TestRotateKeyInEnvPreservesReadOnlyMode guards explicit existing permission modes during replacement.
-func TestRotateKeyInEnvPreservesReadOnlyMode(t *testing.T) {
+// TestRotatePreservesReadOnlyMode guards explicit existing permission modes during replacement.
+func TestRotatePreservesReadOnlyMode(t *testing.T) {
 	envPath := writeTestEnv(t, "APP_KEY="+envTestKey(1)+"\n", 0o400)
 	if _, err := rotateKeyInEnv(osEnvFileSystem{}, envPath, staticEntropy{key: envTestKey(2)}); err != nil {
 		t.Fatalf("rotateKeyInEnv read-only file: %v", err)
@@ -389,9 +393,9 @@ func TestAtomicTemporaryStaysPrivateWhileWriting(t *testing.T) {
 	}
 }
 
-// TestConcurrentRotateKeyInEnvRetainsEveryKey guards same-path rotation against lost history.
-func TestConcurrentRotateKeyInEnvRetainsEveryKey(t *testing.T) {
-	initial, err := GenerateAppKey()
+// TestConcurrentRotateRetainsEveryKey guards same-path rotation against lost history.
+func TestConcurrentRotateRetainsEveryKey(t *testing.T) {
+	initial, err := appkey.Generate(rand.Reader)
 	if err != nil {
 		t.Fatalf("GenerateAppKey: %v", err)
 	}
@@ -405,7 +409,7 @@ func TestConcurrentRotateKeyInEnvRetainsEveryKey(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			key, err := RotateKeyInEnv(envPath)
+			key, err := Rotate(envPath)
 			if err != nil {
 				errorsSeen <- err
 				return
@@ -428,10 +432,10 @@ func TestConcurrentRotateKeyInEnvRetainsEveryKey(t *testing.T) {
 	for key := range keys {
 		want = append(want, key)
 	}
-	got := append([]string{current}, splitAndTrim(previous)...)
+	got := append([]string{current}, appkey.Split(previous)...)
 	sort.Strings(got)
 	sort.Strings(want)
-	if len(got) != rotations+1 || !slicesEqual(got, want) {
+	if len(got) != rotations+1 || !slices.Equal(got, want) {
 		t.Fatalf("rotation history lost keys: got %d, want %d", len(got), len(want))
 	}
 
@@ -493,12 +497,7 @@ func TestPrependUniqueDeduplicatesEntireHistory(t *testing.T) {
 	if got := prependUnique("a", ""); got != "a" {
 		t.Fatalf("prependUnique empty = %q", got)
 	}
-	if keys := splitAndTrim(" a, ,b , c "); !slicesEqual(keys, []string{"a", "b", "c"}) {
-		t.Fatalf("splitAndTrim = %v", keys)
-	}
-	if keys := splitAndTrim(""); keys != nil {
-		t.Fatalf("splitAndTrim empty = %#v", keys)
-	}
+
 }
 
 // TestEnvPathPolicyRejectsSymlinksAndNonRegularFiles guards the final-path mutation boundary.
@@ -512,34 +511,34 @@ func TestEnvPathPolicyRejectsSymlinksAndNonRegularFiles(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := GenerateKeyToEnv(link); err == nil || !strings.Contains(err.Error(), "symlink") {
-		t.Fatalf("GenerateKeyToEnv symlink error = %v", err)
+	if _, err := Reset(link); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("Reset symlink error = %v", err)
 	}
 	if got := readTestEnv(t, target); got != "APP_KEY=old\n" {
 		t.Fatalf("symlink target changed: %q", got)
 	}
-	if _, err := GenerateKeyToEnv(directory); err == nil || !strings.Contains(err.Error(), "regular file") {
-		t.Fatalf("GenerateKeyToEnv directory error = %v", err)
+	if _, err := Reset(directory); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatalf("Reset directory error = %v", err)
 	}
 }
 
-// TestRotateKeyInEnvRequiresCurrentKey guards rotation from creating history without a source key.
-func TestRotateKeyInEnvRequiresCurrentKey(t *testing.T) {
+// TestRotateRequiresCurrentKey guards rotation from creating history without a source key.
+func TestRotateRequiresCurrentKey(t *testing.T) {
 	envPath := writeTestEnv(t, "FOO=bar\n", 0o600)
-	if _, err := RotateKeyInEnv(envPath); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("RotateKeyInEnv missing key error = %v", err)
+	if _, err := Rotate(envPath); !errors.Is(err, appkey.ErrInvalidKey) {
+		t.Fatalf("Rotate missing key error = %v", err)
 	}
 	missing := filepath.Join(t.TempDir(), ".env")
-	if _, err := RotateKeyInEnv(missing); !errors.Is(err, ErrInvalidKey) {
-		t.Fatalf("RotateKeyInEnv missing file error = %v", err)
+	if _, err := Rotate(missing); !errors.Is(err, appkey.ErrInvalidKey) {
+		t.Fatalf("Rotate missing file error = %v", err)
 	}
 	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("RotateKeyInEnv created missing file: %v", err)
+		t.Fatalf("Rotate created missing file: %v", err)
 	}
 }
 
-// TestRotateKeyInEnvValidatesHistoryBeforeGenerating guards invalid history from consuming entropy or mutating files.
-func TestRotateKeyInEnvValidatesHistoryBeforeGenerating(t *testing.T) {
+// TestRotateValidatesHistoryBeforeGenerating guards invalid history from consuming entropy or mutating files.
+func TestRotateValidatesHistoryBeforeGenerating(t *testing.T) {
 	newKey := envTestKey(9)
 	tests := map[string]string{
 		"current":  "APP_KEY=garbage\n",
@@ -549,7 +548,7 @@ func TestRotateKeyInEnvValidatesHistoryBeforeGenerating(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			envPath := writeTestEnv(t, content, 0o600)
 			entropy := &countingEntropy{key: newKey}
-			if _, err := rotateKeyInEnv(osEnvFileSystem{}, envPath, entropy); !errors.Is(err, ErrInvalidKey) {
+			if _, err := rotateKeyInEnv(osEnvFileSystem{}, envPath, entropy); !errors.Is(err, appkey.ErrInvalidKey) {
 				t.Fatalf("rotateKeyInEnv invalid history error = %v", err)
 			}
 			if entropy.calls != 0 {
@@ -575,7 +574,7 @@ func TestEnvMutationRejectsInvalidGeneratedKey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			content := "APP_KEY=" + envTestKey(1) + "\n"
 			envPath := writeTestEnv(t, content, 0o600)
-			if _, err := mutate(envPath); !errors.Is(err, ErrInvalidKey) {
+			if _, err := mutate(envPath); !errors.Is(err, appkey.ErrInvalidKey) {
 				t.Fatalf("invalid generated key error = %v", err)
 			}
 			if got := readTestEnv(t, envPath); got != content {
@@ -593,7 +592,7 @@ func TestEnvEntropyFailuresLeaveOriginalUntouched(t *testing.T) {
 	if _, err := generateKeyToEnv(osEnvFileSystem{}, envPath, staticEntropy{err: entropyError}); !errors.Is(err, entropyError) {
 		t.Fatalf("generateKeyToEnv entropy error = %v", err)
 	}
-	if _, err := rotateKeyInEnv(osEnvFileSystem{}, envPath, readerSource{reader: failingReader{}}); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := rotateKeyInEnv(osEnvFileSystem{}, envPath, readerSource{reader: strings.NewReader("short")}); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("rotateKeyInEnv entropy error = %v", err)
 	}
 	if got := readTestEnv(t, envPath); got != want {
@@ -867,11 +866,11 @@ func TestVerifyEnvFileUnchangedDetectsMetadataAndIdentityChanges(t *testing.T) {
 	})
 }
 
-// TestGenerateKeyToEnvSurfacesPathAndWriteErrors guards invalid destination failures against suppression.
-func TestGenerateKeyToEnvSurfacesPathAndWriteErrors(t *testing.T) {
+// TestResetSurfacesPathAndWriteErrors guards invalid destination failures against suppression.
+func TestResetSurfacesPathAndWriteErrors(t *testing.T) {
 	missingParent := filepath.Join(t.TempDir(), "missing", ".env")
-	if _, err := GenerateKeyToEnv(missingParent); err == nil {
-		t.Fatal("GenerateKeyToEnv missing parent succeeded")
+	if _, err := Reset(missingParent); err == nil {
+		t.Fatal("Reset missing parent succeeded")
 	}
 	assertNoEnvTemps(t, missingParent)
 }
@@ -887,15 +886,12 @@ func TestWriteAllRejectsZeroProgress(t *testing.T) {
 	}
 }
 
-// slicesEqual compares sorted key lists without introducing a module dependency.
-func slicesEqual(first, second []string) bool {
-	if len(first) != len(second) {
-		return false
+// readEnvKeys retains a focused internal reader for tests and callers inside this package.
+func readEnvKeys(envPath string) (current string, previous string, err error) {
+	snapshot, err := loadEnvFile(osEnvFileSystem{}, envPath)
+	if err != nil {
+		return "", "", err
 	}
-	for index := range first {
-		if first[index] != second[index] {
-			return false
-		}
-	}
-	return true
+	current, previous = snapshot.document.keys()
+	return current, previous, nil
 }

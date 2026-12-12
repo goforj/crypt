@@ -42,7 +42,7 @@ func benchmarkDecrypt(b *testing.B, keyHex string, encoded string) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := cipher.Decrypt(encoded); err != nil {
+		if _, err := cipher.Decrypt[string](encoded); err != nil {
 			b.Fatal(err)
 		}
 	}

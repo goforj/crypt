@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	_ "goforj.dev/crypt"
+	_ "goforj.dev/crypt/v2"
 )
 
 // TestExamples verifies the same command and output readers see in the documentation.
