@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -115,7 +116,12 @@ func TestEnvironmentJSON(t *testing.T) {
 
 type privateValue struct{}
 
-var errPrivate = errors.New("private field contents")
+type privateError string
+
+// Error simulates a value error whose Go representation contains sensitive input.
+func (e privateError) Error() string { return string(e) }
+
+const errPrivate = privateError("private field contents")
 
 // MarshalJSON simulates a codec that includes private input in its error.
 func (privateValue) MarshalJSON() ([]byte, error) { return nil, errPrivate }
@@ -155,8 +161,12 @@ func TestJSONErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.DecryptJSON(token, &dst); !errors.Is(err, errPrivate) || strings.Contains(err.Error(), errPrivate.Error()) {
+	err = c.DecryptJSON(token, &dst)
+	if !errors.Is(err, errPrivate) || strings.Contains(err.Error(), errPrivate.Error()) {
 		t.Fatal("unmarshal error should preserve the cause and hide its text")
+	}
+	if strings.Contains(fmt.Sprintf("%#v", err), errPrivate.Error()) {
+		t.Fatal("debug formatting exposed the JSON decoder error")
 	}
 	var target *json.InvalidUnmarshalError
 	if err := c.DecryptJSON(token, "value"); !errors.As(err, &target) || !strings.Contains(err.Error(), "non-nil pointer") {

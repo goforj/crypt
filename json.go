@@ -101,3 +101,6 @@ func (e *jsonError) Error() string {
 
 // Unwrap lets callers inspect the original JSON error with errors.Is and errors.As.
 func (e *jsonError) Unwrap() error { return e.cause }
+
+// GoString prevents %#v from expanding the private codec error stored in cause.
+func (e *jsonError) GoString() string { return e.Error() }
