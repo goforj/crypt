@@ -128,15 +128,20 @@ func (osEnvFileSystem) Open(name string) (envSyncFile, error) {
 // @group Key management
 // @behavior mutates-filesystem
 //
-// Example: reset APP_KEY in a temporary env file
+// Example: initialize a new temporary file
 //
-//	dir, _ := os.MkdirTemp("", "crypt-reset-*")
+//	dir, err := os.MkdirTemp("", "crypt-example-*")
+//	if err != nil {
+//		panic(err)
+//	}
 //	defer os.RemoveAll(dir)
 //	envPath := filepath.Join(dir, ".env")
 //	key, err := crypt.GenerateKeyToEnv(envPath)
-//	godump.Dump(err, key)
-//	// #error <nil>
-//	// #string "base64:..."
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(key != "")
+//	// true
 func GenerateKeyToEnv(envPath string) (string, error) {
 	normalizedPath, unlock, err := lockEnvPath(envPath)
 	if err != nil {
@@ -157,18 +162,24 @@ func GenerateKeyToEnv(envPath string) (string, error) {
 // @group Key management
 // @behavior mutates-filesystem
 //
-// Example: rotate APP_KEY while retaining the previous key
+// Example: rotate an application key in a temporary file
 //
-//	dir, _ := os.MkdirTemp("", "crypt-rotate-*")
+//	dir, err := os.MkdirTemp("", "crypt-example-*")
+//	if err != nil {
+//		panic(err)
+//	}
 //	defer os.RemoveAll(dir)
 //	envPath := filepath.Join(dir, ".env")
-//	currentKey, _ := crypt.GenerateAppKey()
-//	// Seed a minimal .env with an existing APP_KEY.
-//	_ = os.WriteFile(envPath, []byte("APP_KEY="+currentKey+"\n"), 0o600)
-//	newKey, err := crypt.RotateKeyInEnv(envPath)
-//	godump.Dump(err == nil, newKey != "")
-//	// #bool true
-//	// #bool true
+//	key, err := crypt.GenerateKeyToEnv(envPath)
+//	if err != nil {
+//		panic(err)
+//	}
+//	next, err := crypt.RotateKeyInEnv(envPath)
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(next != key)
+//	// true
 func RotateKeyInEnv(envPath string) (string, error) {
 	normalizedPath, unlock, err := lockEnvPath(envPath)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
@@ -73,6 +74,7 @@ type FuncDoc struct {
 	Group       string
 	Behavior    string
 	Fluent      string
+	Signature   string
 	Description string
 	Examples    []Example
 }
@@ -136,7 +138,15 @@ func parseFuncs(root string) ([]*FuncDoc, error) {
 				continue
 			}
 
+			decl := *fn
+			decl.Doc, decl.Body = nil, nil
+			var signature bytes.Buffer
+			if err := format.Node(&signature, fset, &decl); err != nil {
+				return nil, err
+			}
+
 			fd := &FuncDoc{
+				Signature:   signature.String(),
 				Key:         funcKey(fn),
 				Name:        fn.Name.Name,
 				Namespace:   inferNamespace(fn),
@@ -384,9 +394,7 @@ func renderAPI(funcs []*FuncDoc) string {
 
 	// ---------------- Index ----------------
 	buf.WriteString("## <a id=\"api-index\"></a>API Index\n\n")
-	buf.WriteString("Global = package-level functions (env-based convenience).\n")
-	buf.WriteString("Instanced = methods on `*crypt.Cipher` with injected keys.\n\n")
-	buf.WriteString("| Group | Namespace | Functions |\n")
+	buf.WriteString("| Group | API | Functions |\n")
 	buf.WriteString("|------:|-----------|-----------|\n")
 
 	for _, group := range groupNames {
@@ -423,6 +431,8 @@ func renderAPI(funcs []*FuncDoc) string {
 				header := displayName(fn)
 
 				buf.WriteString(fmt.Sprintf("#### <a id=\"%s\"></a>%s\n\n", anchorID(fn), header))
+
+				buf.WriteString("```go\n" + fn.Signature + "\n```\n\n")
 
 				if fn.Description != "" {
 					buf.WriteString(fn.Description + "\n\n")
@@ -473,9 +483,9 @@ func namespaceSortRank(ns string) int {
 func namespaceLabel(ns string) string {
 	switch ns {
 	case "Package":
-		return "Global"
+		return "Package functions"
 	case "Cipher":
-		return "Instanced"
+		return "Cipher methods"
 	default:
 		return ns
 	}

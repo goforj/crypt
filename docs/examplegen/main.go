@@ -436,7 +436,7 @@ func writeMain(base string, fd *FuncDoc, importPath string) error {
 	buf.WriteString("//go:build ignore\n")
 	buf.WriteString("// +build ignore\n\n")
 
-	buf.WriteString("// Package main keeps a crypt API example runnable so documentation changes remain compile-checked.\n")
+	buf.WriteString("// Package main demonstrates the crypt API.\n")
 	buf.WriteString("package main\n\n")
 
 	imports := map[string]bool{
@@ -456,14 +456,8 @@ func writeMain(base string, fd *FuncDoc, importPath string) error {
 		if strings.Contains(ex.Code, "filepath.") {
 			imports["path/filepath"] = true
 		}
-		if strings.Contains(ex.Code, "godump.") {
-			imports["goforj.dev/godump"] = true
-		}
 		if strings.Contains(ex.Code, "rand.") {
 			imports["crypto/rand"] = true
-		}
-		if strings.Contains(ex.Code, "base64.") {
-			imports["encoding/base64"] = true
 		}
 	}
 
@@ -489,7 +483,7 @@ func writeMain(base string, fd *FuncDoc, importPath string) error {
 		buf.WriteString(")\n\n")
 	}
 
-	buf.WriteString("// main keeps the generated API example executable so documentation drift fails during compilation.\n")
+	buf.WriteString("// main runs the documented example.\n")
 	buf.WriteString("func main() {\n")
 
 	// Description

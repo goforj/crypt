@@ -1,28 +1,38 @@
 //go:build ignore
 // +build ignore
 
-// Package main keeps a crypt API example runnable so documentation changes remain compile-checked.
+// Package main demonstrates the crypt API.
 package main
 
 import (
+	"fmt"
+
 	"goforj.dev/crypt"
-	"goforj.dev/godump"
 
 	"os"
 )
 
-// main keeps the generated API example executable so documentation drift fails during compilation.
+// main runs the documented example.
 func main() {
 	// GetPreviousAppKeys retrieves and parses APP_PREVIOUS_KEYS from the environment.
 	// Keys are expected to be comma-delimited and prefixed with "base64:".
 
-	// Example: parse two previous keys (mixed AES-128/256)
-	oldKeyA, _ := crypt.GenerateAppKey()
-	oldKeyB, _ := crypt.GenerateAppKey()
-	// APP_PREVIOUS_KEYS is a comma-separated list.
-	_ = os.Setenv("APP_PREVIOUS_KEYS", oldKeyA+", "+oldKeyB)
+	// Example: read two previous keys
+	key, err := crypt.GenerateAppKey()
+	if err != nil {
+		panic(err)
+	}
+	older, err := crypt.GenerateAppKey()
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("APP_PREVIOUS_KEYS", key+","+older); err != nil {
+		panic(err)
+	}
 	keys, err := crypt.GetPreviousAppKeys()
-	godump.Dump(len(keys), err)
-	// #int 2
-	// #error <nil>
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(keys))
+	// 2
 }
