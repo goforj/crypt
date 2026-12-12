@@ -152,6 +152,7 @@ but ciphertext envelopes should be treated as opaque.
 - `ErrInvalidKey`, `ErrInvalidPayload`, and `ErrAuthentication` support `errors.Is`. Their messages omit keys, plaintext, and ciphertext.
 - JSON helpers authenticate the payload before decoding. For JSON failures, use `errors.As` to inspect the cause. Avoid logging unwrapped errors because custom codecs can include private data. As with `json.Unmarshal`, discard the destination after a decoding error.
 - The library deliberately imposes no arbitrary payload-size cap. Encryption buffers the payload in memory, so callers should apply limits appropriate to their trust boundary.
+- Formatting a `Cipher` or `*Cipher` with `fmt` prints `crypt.Cipher[redacted]`. Avoid dumping structs that contain secrets. Tools that inspect fields directly can bypass formatting methods.
 - Treat `APP_KEY` and `APP_PREVIOUS_KEYS` as secrets. Do not log them, embed them in source, or remove a previous key while live ciphertext still depends on it.
 
 ## Mutating `.env` files
@@ -193,6 +194,7 @@ The example tests run each program and compare its output with the documented re
 | **Encryption** | Package functions | [Decrypt](#decrypt) · [DecryptJSON](#decryptjson) · [Encrypt](#encrypt) · [EncryptJSON](#encryptjson) |
 | **Encryption** | Cipher methods | [Cipher.Decrypt](#cipher-decrypt) · [Cipher.DecryptJSON](#cipher-decryptjson) · [Cipher.Encrypt](#cipher-encrypt) · [Cipher.EncryptJSON](#cipher-encryptjson) |
 | **Key management** | Package functions | [GenerateAppKey](#generateappkey) · [GenerateKeyToEnv](#generatekeytoenv) · [GetAppKey](#getappkey) · [GetPreviousAppKeys](#getpreviousappkeys) · [New](#new) · [NewFromEnv](#newfromenv) · [NewFromKey](#newfromkey) · [ReadAppKey](#readappkey) · [RotateKeyInEnv](#rotatekeyinenv) |
+| **Logging** | Cipher methods | [Cipher.Format](#cipher-format) |
 
 
 ## Encryption
@@ -559,6 +561,18 @@ if err != nil {
 fmt.Println(next != key)
 // true
 ```
+
+## Logging
+
+### Cipher methods
+
+#### <a id="cipher-format"></a>Cipher.Format
+
+```go
+func (Cipher) Format(state fmt.State, verb rune)
+```
+
+Format redacts both current and previous keys when fmt prints a Cipher or *Cipher.
 <!-- api:embed:end -->
 
 ## Development

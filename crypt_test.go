@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -279,6 +280,24 @@ func TestGlobalAPIsPropagateEnvironmentErrors(t *testing.T) {
 	t.Setenv("APP_PREVIOUS_KEYS", "invalid")
 	if _, err := NewFromEnv(); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("NewFromEnv previous-key error = %v", err)
+	}
+}
+
+// TestCipherFormatting protects both keys when a logger formats a cipher directly or inside a struct.
+func TestCipherFormatting(t *testing.T) {
+	c, err := New(bytes.Repeat([]byte{42}, 32), bytes.Repeat([]byte{61}, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"%v", "%+v", "%#v", "%x", "%s"} {
+		for _, value := range []any{c, *c} {
+			if fmt.Sprintf(format, value) != "crypt.Cipher[redacted]" {
+				t.Errorf("expected redaction for %s on %T", format, value)
+			}
+		}
+	}
+	if fmt.Sprintf("%+v", struct{ Cipher *Cipher }{c}) != "{Cipher:crypt.Cipher[redacted]}" {
+		t.Fatal("expected redaction inside a configuration struct")
 	}
 }
 

@@ -44,6 +44,13 @@ type Cipher struct {
 	previousKeys [][]byte
 }
 
+// Format redacts both current and previous keys when fmt prints a Cipher or *Cipher.
+// @group Logging
+// @behavior readonly
+func (Cipher) Format(state fmt.State, verb rune) {
+	_, _ = io.WriteString(state, "crypt.Cipher[redacted]")
+}
+
 // EncryptedPayload describes crypt's historical base64-MAC ciphertext envelope.
 //
 // This type intentionally retains its original three-field shape so code using unkeyed
