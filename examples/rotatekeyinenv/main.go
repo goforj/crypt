@@ -1,18 +1,19 @@
 //go:build ignore
 // +build ignore
 
-// Package main keeps a crypt API example runnable so documentation changes remain compile-checked.
+// Package main demonstrates the crypt API.
 package main
 
 import (
+	"fmt"
+
 	"goforj.dev/crypt"
-	"goforj.dev/godump"
 
 	"os"
 	"path/filepath"
 )
 
-// main keeps the generated API example executable so documentation drift fails during compilation.
+// main runs the documented example.
 func main() {
 	// RotateKeyInEnv writes a new APP_KEY and prepends the old key to APP_PREVIOUS_KEYS.
 
@@ -22,15 +23,21 @@ func main() {
 	// rename commits but syncing its directory fails, the installed key is returned with
 	// the error so callers do not lose track of active key material.
 
-	// Example: rotate APP_KEY while retaining the previous key
-	dir, _ := os.MkdirTemp("", "crypt-rotate-*")
+	// Example: rotate an application key in a temporary file
+	dir, err := os.MkdirTemp("", "crypt-example-*")
+	if err != nil {
+		panic(err)
+	}
 	defer os.RemoveAll(dir)
 	envPath := filepath.Join(dir, ".env")
-	currentKey, _ := crypt.GenerateAppKey()
-	// Seed a minimal .env with an existing APP_KEY.
-	_ = os.WriteFile(envPath, []byte("APP_KEY="+currentKey+"\n"), 0o600)
-	newKey, err := crypt.RotateKeyInEnv(envPath)
-	godump.Dump(err == nil, newKey != "")
-	// #bool true
-	// #bool true
+	key, err := crypt.GenerateKeyToEnv(envPath)
+	if err != nil {
+		panic(err)
+	}
+	next, err := crypt.RotateKeyInEnv(envPath)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(next != key)
+	// true
 }

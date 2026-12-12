@@ -1,18 +1,19 @@
 //go:build ignore
 // +build ignore
 
-// Package main keeps a crypt API example runnable so documentation changes remain compile-checked.
+// Package main demonstrates the crypt API.
 package main
 
 import (
+	"fmt"
+
 	"goforj.dev/crypt"
-	"goforj.dev/godump"
 
 	"os"
 	"path/filepath"
 )
 
-// main keeps the generated API example executable so documentation drift fails during compilation.
+// main runs the documented example.
 func main() {
 	// GenerateKeyToEnv creates a new APP_KEY and destructively clears APP_PREVIOUS_KEYS.
 
@@ -22,12 +23,17 @@ func main() {
 	// preserved. Final-component symlinks are rejected. If the atomic rename commits but
 	// syncing its directory fails, the installed key is returned together with the error.
 
-	// Example: reset APP_KEY in a temporary env file
-	dir, _ := os.MkdirTemp("", "crypt-reset-*")
+	// Example: initialize a new temporary file
+	dir, err := os.MkdirTemp("", "crypt-example-*")
+	if err != nil {
+		panic(err)
+	}
 	defer os.RemoveAll(dir)
 	envPath := filepath.Join(dir, ".env")
 	key, err := crypt.GenerateKeyToEnv(envPath)
-	godump.Dump(err, key)
-	// #error <nil>
-	// #string "base64:..."
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(key != "")
+	// true
 }

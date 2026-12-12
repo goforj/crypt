@@ -105,6 +105,55 @@ func New(key []byte, previousKeys ...[]byte) (*Cipher, error) {
 	}, nil
 }
 
+// NewFromKey accepts a base64-prefixed application key and optional previous
+// keys in the same format. Only the current key encrypts new values.
+// Use New for raw key bytes or NewFromEnv for APP_KEY and APP_PREVIOUS_KEYS.
+// @group Key management
+// @behavior readonly
+//
+// Example: read a note after key rotation
+//
+//	previous, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	writer, err := crypt.NewFromKey(previous)
+//	if err != nil {
+//		panic(err)
+//	}
+//	note, err := writer.Encrypt("leave at reception")
+//	if err != nil {
+//		panic(err)
+//	}
+//	current, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	reader, err := crypt.NewFromKey(current, previous)
+//	if err != nil {
+//		panic(err)
+//	}
+//	plaintext, err := reader.Decrypt(note)
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(plaintext)
+//	// leave at reception
+func NewFromKey(key string, previousKeys ...string) (*Cipher, error) {
+	current, err := ReadAppKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("invalid current key: %w", err)
+	}
+	previous := make([][]byte, len(previousKeys))
+	for i, encoded := range previousKeys {
+		previous[i], err = ReadAppKey(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("invalid previous key at index %d: %w", i, err)
+		}
+	}
+	return &Cipher{key: current, previousKeys: previous}, nil
+}
+
 // NewFromEnv constructs a Cipher from APP_KEY and APP_PREVIOUS_KEYS.
 // @group Key management
 // @behavior readonly
@@ -119,7 +168,7 @@ func NewFromEnv() (*Cipher, error) {
 		return nil, err
 	}
 
-	return New(key, previousKeys...)
+	return &Cipher{key: key, previousKeys: previousKeys}, nil
 }
 
 // Encrypt encrypts plaintext with the Cipher's current key using the hex-MAC CBC envelope.
@@ -127,19 +176,28 @@ func NewFromEnv() (*Cipher, error) {
 // @group Encryption
 // @behavior readonly
 //
-// Example: encrypt with an injected key
+// Example: encrypt with raw key bytes
 //
 //	key := make([]byte, 32)
-//	c, _ := crypt.New(key)
-//	ciphertext, err := c.Encrypt("secret")
-//	godump.Dump(err == nil, ciphertext != "")
-//	// #bool true
-//	// #bool true
+//	_, err := rand.Read(key)
+//	if err != nil {
+//		panic(err)
+//	}
+//	c, err := crypt.New(key)
+//	if err != nil {
+//		panic(err)
+//	}
+//	encrypted, err := c.Encrypt("delivery note")
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(encrypted != "")
+//	// true
 func (c *Cipher) Encrypt(plaintext string) (string, error) {
 	if c == nil {
 		return "", errNilCipher
 	}
-	return encryptWithKey(c.key, plaintext)
+	return encryptWithKey(c.key, []byte(plaintext))
 }
 
 // Decrypt decrypts current and historical CBC envelopes.
@@ -150,18 +208,22 @@ func (c *Cipher) Decrypt(encodedPayload string) (string, error) {
 	if c == nil {
 		return "", errNilCipher
 	}
-	return decryptWithCandidateKeys(c.key, c.previousKeys, encodedPayload)
+	plaintext, err := decryptWithCandidateKeys(c.key, c.previousKeys, encodedPayload)
+	return string(plaintext), err
 }
 
 // GenerateAppKey generates a random AES-256 key using the base64-prefixed APP_KEY syntax.
 // @group Key management
 // @behavior readonly
 //
-// Example: generate an AES-256 key
+// Example: check the format without printing the key
 //
-//	key, _ := crypt.GenerateAppKey()
-//	godump.Dump(key)
-//	// #string "base64:..."
+//	key, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(strings.HasPrefix(key, "base64:"))
+//	// true
 func GenerateAppKey() (string, error) {
 	return generateAppKey(rand.Reader)
 }
@@ -170,14 +232,21 @@ func GenerateAppKey() (string, error) {
 // @group Key management
 // @behavior readonly
 //
-// Example: read APP_KEY and ensure the correct size
+// Example: read the decoded key length
 //
-//	appKey, _ := crypt.GenerateAppKey()
-//	_ = os.Setenv("APP_KEY", appKey)
-//	key, err := crypt.GetAppKey()
-//	godump.Dump(len(key), err)
-//	// #int 32
-//	// #error <nil>
+//	key, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	if err := os.Setenv("APP_KEY", key); err != nil {
+//		panic(err)
+//	}
+//	raw, err := crypt.GetAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(len(raw))
+//	// 32
 func GetAppKey() ([]byte, error) {
 	key := os.Getenv("APP_KEY")
 	if key == "" {
@@ -191,16 +260,25 @@ func GetAppKey() ([]byte, error) {
 // @group Key management
 // @behavior readonly
 //
-// Example: parse two previous keys (mixed AES-128/256)
+// Example: read two previous keys
 //
-//	oldKeyA, _ := crypt.GenerateAppKey()
-//	oldKeyB, _ := crypt.GenerateAppKey()
-//	// APP_PREVIOUS_KEYS is a comma-separated list.
-//	_ = os.Setenv("APP_PREVIOUS_KEYS", oldKeyA+", "+oldKeyB)
+//	key, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	older, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	if err := os.Setenv("APP_PREVIOUS_KEYS", key+","+older); err != nil {
+//		panic(err)
+//	}
 //	keys, err := crypt.GetPreviousAppKeys()
-//	godump.Dump(len(keys), err)
-//	// #int 2
-//	// #error <nil>
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(len(keys))
+//	// 2
 func GetPreviousAppKeys() ([][]byte, error) {
 	previous := strings.TrimSpace(os.Getenv("APP_PREVIOUS_KEYS"))
 	if previous == "" {
@@ -227,21 +305,18 @@ func GetPreviousAppKeys() ([][]byte, error) {
 // @group Key management
 // @behavior readonly
 //
-// Example: parse AES-128 and AES-256 keys
+// Example: decode an application key
 //
-//	// Build a 16-byte (AES-128) key string manually.
-//	raw16 := make([]byte, 16)
-//	_, _ = rand.Read(raw16)
-//	key16 := "base64:" + base64.StdEncoding.EncodeToString(raw16)
-//
-//	// Generate a 32-byte (AES-256) key string with the helper.
-//	key32, _ := crypt.GenerateAppKey()
-//
-//	parsed16, _ := crypt.ReadAppKey(key16)
-//	parsed32, _ := crypt.ReadAppKey(key32)
-//	godump.Dump(len(parsed16), len(parsed32))
-//	// #int 16
-//	// #int 32
+//	key, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	raw, err := crypt.ReadAppKey(key)
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(len(raw))
+//	// 32
 func ReadAppKey(key string) ([]byte, error) {
 	const prefix = "base64:"
 	if !strings.HasPrefix(key, prefix) {
@@ -263,51 +338,52 @@ func ReadAppKey(key string) ([]byte, error) {
 // @group Encryption
 // @behavior readonly
 //
-// Example: encrypt with current APP_KEY
+// Example: encrypt a note with APP_KEY
 //
-//	appKey, _ := crypt.GenerateAppKey()
-//	_ = os.Setenv("APP_KEY", appKey)
-//	ciphertext, err := crypt.Encrypt("secret")
-//	godump.Dump(err == nil, ciphertext != "")
-//	// #bool true
-//	// #bool true
+//	key, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	if err := os.Setenv("APP_KEY", key); err != nil {
+//		panic(err)
+//	}
+//	encrypted, err := crypt.Encrypt("delivery note")
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(encrypted != "")
+//	// true
 func Encrypt(plaintext string) (string, error) {
 	key, err := GetAppKey()
 	if err != nil {
 		return "", err
 	}
-	return encryptWithKey(key, plaintext)
+	return encryptWithKey(key, []byte(plaintext))
 }
 
 // Decrypt decrypts either supported payload format using APP_KEY and APP_PREVIOUS_KEYS.
 // @group Encryption
 // @behavior readonly
 //
-// Example: decrypt using current key
+// Example: read an encrypted note
 //
-//	appKey, _ := crypt.GenerateAppKey()
-//	_ = os.Setenv("APP_KEY", appKey)
-//	ciphertext, _ := crypt.Encrypt("secret")
-//	plaintext, _ := crypt.Decrypt(ciphertext)
-//	godump.Dump(plaintext)
-//	// #string "secret"
-//
-// Example: decrypt ciphertext encrypted with a previous key
-//
-//	oldAppKey, _ := crypt.GenerateAppKey()
-//	newAppKey, _ := crypt.GenerateAppKey()
-//
-//	// Encrypt with the old key first.
-//	_ = os.Setenv("APP_KEY", oldAppKey)
-//	rotatedCiphertext, _ := crypt.Encrypt("rotated")
-//
-//	// Rotate to a new current key, but keep the old key in APP_PREVIOUS_KEYS.
-//	_ = os.Setenv("APP_KEY", newAppKey)
-//	_ = os.Setenv("APP_PREVIOUS_KEYS", oldAppKey)
-//	plaintext, err := crypt.Decrypt(rotatedCiphertext)
-//	godump.Dump(plaintext, err)
-//	// #string "rotated"
-//	// #error <nil>
+//	key, err := crypt.GenerateAppKey()
+//	if err != nil {
+//		panic(err)
+//	}
+//	if err := os.Setenv("APP_KEY", key); err != nil {
+//		panic(err)
+//	}
+//	encrypted, err := crypt.Encrypt("delivery note")
+//	if err != nil {
+//		panic(err)
+//	}
+//	note, err := crypt.Decrypt(encrypted)
+//	if err != nil {
+//		panic(err)
+//	}
+//	fmt.Println(note)
+//	// delivery note
 func Decrypt(encodedPayload string) (string, error) {
 	cipher, err := NewFromEnv()
 	if err != nil {
@@ -365,12 +441,12 @@ func pkcs7Unpad(data []byte) ([]byte, error) {
 }
 
 // encryptWithKey emits the current hex-MAC CBC envelope.
-func encryptWithKey(key []byte, plaintext string) (string, error) {
+func encryptWithKey(key, plaintext []byte) (string, error) {
 	return encryptWithKeyAndReader(key, plaintext, rand.Reader)
 }
 
 // encryptWithKeyAndReader accepts an entropy source so exact wire fixtures remain reproducible.
-func encryptWithKeyAndReader(key []byte, plaintext string, random io.Reader) (string, error) {
+func encryptWithKeyAndReader(key, plaintext []byte, random io.Reader) (string, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", fmt.Errorf("%w: key must be 16 or 32 bytes", ErrInvalidKey)
@@ -381,7 +457,7 @@ func encryptWithKeyAndReader(key []byte, plaintext string, random io.Reader) (st
 		return "", fmt.Errorf("generate initialization vector: %w", err)
 	}
 
-	padded := pkcs7Pad([]byte(plaintext), aes.BlockSize)
+	padded := pkcs7Pad(plaintext, aes.BlockSize)
 	ciphertext := make([]byte, len(padded))
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, padded)
 
@@ -403,19 +479,19 @@ func encryptWithKeyAndReader(key []byte, plaintext string, random io.Reader) (st
 }
 
 // decryptWithCandidateKeys parses once so malformed envelopes do not create key-loop-dependent errors.
-func decryptWithCandidateKeys(currentKey []byte, previousKeys [][]byte, encodedPayload string) (string, error) {
+func decryptWithCandidateKeys(currentKey []byte, previousKeys [][]byte, encodedPayload string) ([]byte, error) {
 	if err := validateAESKey(currentKey); err != nil {
-		return "", fmt.Errorf("invalid current key: %w", err)
+		return nil, fmt.Errorf("invalid current key: %w", err)
 	}
 	for index, key := range previousKeys {
 		if err := validateAESKey(key); err != nil {
-			return "", fmt.Errorf("invalid previous key at index %d: %w", index, err)
+			return nil, fmt.Errorf("invalid previous key at index %d: %w", index, err)
 		}
 	}
 
 	payload, err := parseEncryptedPayload(encodedPayload)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	keys := make([][]byte, 0, 1+len(previousKeys))
@@ -427,12 +503,13 @@ func decryptWithCandidateKeys(currentKey []byte, previousKeys [][]byte, encodedP
 		}
 		return decryptAuthenticatedPayload(key, payload)
 	}
-	return "", ErrAuthentication
+	return nil, ErrAuthentication
 }
 
 // decryptWithKey retains the historical helper while using the total shared parser.
 func decryptWithKey(key []byte, encodedPayload string) (string, error) {
-	return decryptWithCandidateKeys(key, nil, encodedPayload)
+	plaintext, err := decryptWithCandidateKeys(key, nil, encodedPayload)
+	return string(plaintext), err
 }
 
 // parseEncryptedPayload validates all envelope structure before any key is attempted.
@@ -531,19 +608,19 @@ func (p parsedEncryptedPayload) authenticates(key []byte) bool {
 }
 
 // decryptAuthenticatedPayload performs CBC only after length checks and successful authentication.
-func decryptAuthenticatedPayload(key []byte, payload parsedEncryptedPayload) (string, error) {
+func decryptAuthenticatedPayload(key []byte, payload parsedEncryptedPayload) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return "", fmt.Errorf("%w: key must be 16 or 32 bytes", ErrInvalidKey)
+		return nil, fmt.Errorf("%w: key must be 16 or 32 bytes", ErrInvalidKey)
 	}
 
 	plaintext := append([]byte(nil), payload.ciphertext...)
 	cipher.NewCBCDecrypter(block, payload.iv).CryptBlocks(plaintext, plaintext)
 	unpadded, err := pkcs7Unpad(plaintext)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(unpadded), nil
+	return unpadded, nil
 }
 
 // computeHMACSHA256 computes HMAC-SHA256 over one byte slice.

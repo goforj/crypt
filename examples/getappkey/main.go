@@ -1,25 +1,33 @@
 //go:build ignore
 // +build ignore
 
-// Package main keeps a crypt API example runnable so documentation changes remain compile-checked.
+// Package main demonstrates the crypt API.
 package main
 
 import (
+	"fmt"
+
 	"goforj.dev/crypt"
-	"goforj.dev/godump"
 
 	"os"
 )
 
-// main keeps the generated API example executable so documentation drift fails during compilation.
+// main runs the documented example.
 func main() {
 	// GetAppKey retrieves the APP_KEY from the environment and parses it.
 
-	// Example: read APP_KEY and ensure the correct size
-	appKey, _ := crypt.GenerateAppKey()
-	_ = os.Setenv("APP_KEY", appKey)
-	key, err := crypt.GetAppKey()
-	godump.Dump(len(key), err)
-	// #int 32
-	// #error <nil>
+	// Example: read the decoded key length
+	key, err := crypt.GenerateAppKey()
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("APP_KEY", key); err != nil {
+		panic(err)
+	}
+	raw, err := crypt.GetAppKey()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(len(raw))
+	// 32
 }

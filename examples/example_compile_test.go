@@ -1,11 +1,7 @@
-// Package examples verifies every generated program remains buildable.
+// Package examples checks the runnable programs generated from crypt's GoDoc.
 package examples
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,116 +9,50 @@ import (
 	"testing"
 
 	_ "goforj.dev/crypt"
-	_ "goforj.dev/godump"
 )
 
-// TestExamplesBuild removes build constraints through overlays and compiles every generated program.
-func TestExamplesBuild(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatalf("cannot read examples directory: %v", err)
+// TestExamples verifies the same command and output readers see in the documentation.
+func TestExamples(t *testing.T) {
+	files, err := filepath.Glob("*/main.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("find generated examples: %v", err)
 	}
-
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-
-		// Capture loop vars for parallel subtests.
-		name := e.Name()
-		path := filepath.Join(name)
-
-		t.Run(name, func(t *testing.T) {
+	for _, file := range files {
+		t.Run(filepath.Dir(file), func(t *testing.T) {
 			t.Parallel()
-
-			if err := buildExampleWithoutTags(path); err != nil {
-				t.Fatalf("example %q failed to build:\n%s", name, err)
+			source, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := exampleOutput(string(source))
+			if want == "" {
+				t.Fatal("include expected output after the final call")
+			}
+			cmd := exec.Command("go", "run", file)
+			cmd.Env = append(os.Environ(), "APP_KEY=", "APP_PREVIOUS_KEYS=")
+			output, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("go run %s: %v", file, err)
+			}
+			if strings.TrimSpace(string(output)) != want {
+				t.Fatal("program output differs from the documented result")
 			}
 		})
 	}
 }
 
-// abs converts overlay paths to the absolute form required by the Go command.
-func abs(path string) string {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		panic(err)
-	}
-	return absolute
-}
-
-// buildExampleWithoutTags uses an overlay so validation never mutates generated source.
-func buildExampleWithoutTags(exampleDir string) error {
-	orig := filepath.Join(exampleDir, "main.go")
-
-	src, err := os.ReadFile(orig)
-	if err != nil {
-		return fmt.Errorf("read main.go: %w", err)
-	}
-
-	clean := stripBuildTags(src)
-
-	tmpDir, err := os.MkdirTemp("", "example-overlay-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmpDir)
-
-	tmpFile := filepath.Join(tmpDir, "main.go")
-	if err := os.WriteFile(tmpFile, clean, 0o644); err != nil {
-		return err
-	}
-
-	overlay := map[string]any{
-		"Replace": map[string]string{
-			abs(orig): abs(tmpFile),
-		},
-	}
-
-	overlayJSON, err := json.Marshal(overlay)
-	if err != nil {
-		return err
-	}
-
-	overlayPath := filepath.Join(tmpDir, "overlay.json")
-	if err := os.WriteFile(overlayPath, overlayJSON, 0o644); err != nil {
-		return err
-	}
-
-	cmd := exec.Command(
-		"go", "build",
-		"-overlay", overlayPath,
-		"-o", os.DevNull,
-		"./"+exampleDir,
-	)
-
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return errors.New(stderr.String())
-	}
-
-	return nil
-}
-
-// stripBuildTags removes only the leading constraint block used to keep examples out of module builds.
-func stripBuildTags(src []byte) []byte {
-	lines := strings.Split(string(src), "\n")
-
-	i := 0
-	for i < len(lines) {
-		line := strings.TrimSpace(lines[i])
-
-		if strings.HasPrefix(line, "//go:build") ||
-			strings.HasPrefix(line, "// +build") ||
-			line == "" {
-			i++
-			continue
+// exampleOutput reads the trailing output comments in the generated main function.
+func exampleOutput(source string) string {
+	body := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(source), "}"))
+	lines := strings.Split(body, "\n")
+	i := len(lines)
+	for i > 0 {
+		value, ok := strings.CutPrefix(strings.TrimSpace(lines[i-1]), "// ")
+		if !ok {
+			break
 		}
-
-		break
+		i--
+		lines[i] = value
 	}
-
-	return []byte(strings.Join(lines[i:], "\n"))
+	return strings.Join(lines[i:], "\n")
 }

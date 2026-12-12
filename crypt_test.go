@@ -402,7 +402,7 @@ func TestHexMACFixturesMatchExactWireContract(t *testing.T) {
 		fixture := fixture
 		t.Run(fixture.name, func(t *testing.T) {
 			key := fixedKey(t, fixture.keyHex)
-			got, err := encryptWithKeyAndReader(key, fixture.plaintext, bytes.NewReader(fixtureIV(t)))
+			got, err := encryptWithKeyAndReader(key, []byte(fixture.plaintext), bytes.NewReader(fixtureIV(t)))
 			if err != nil {
 				t.Fatalf("encrypt hex-MAC fixture: %v", err)
 			}
@@ -423,7 +423,7 @@ func TestPayloadStructShapeAndEmissionFields(t *testing.T) {
 	key := fixedKey(t, key256Hex)
 
 	base64MAC := base64MACFixtures[0].ciphertext
-	hexMAC, err := encryptWithKeyAndReader(key, "secret", bytes.NewReader(fixtureIV(t)))
+	hexMAC, err := encryptWithKeyAndReader(key, []byte("secret"), bytes.NewReader(fixtureIV(t)))
 	if err != nil {
 		t.Fatalf("hex-MAC encrypt: %v", err)
 	}
@@ -657,10 +657,10 @@ func TestDecryptAuthenticatedInvalidPadding(t *testing.T) {
 
 // TestEncryptionInternalFailures guards internal key, entropy, and format failure paths.
 func TestEncryptionInternalFailures(t *testing.T) {
-	if _, err := encryptWithKeyAndReader(make([]byte, 15), "secret", bytes.NewReader(fixtureIV(t))); !errors.Is(err, ErrInvalidKey) {
+	if _, err := encryptWithKeyAndReader(make([]byte, 15), []byte("secret"), bytes.NewReader(fixtureIV(t))); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("invalid key error = %v", err)
 	}
-	if _, err := encryptWithKeyAndReader(make([]byte, 16), "secret", failingReader{}); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := encryptWithKeyAndReader(make([]byte, 16), []byte("secret"), failingReader{}); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("entropy error = %v", err)
 	}
 	if _, err := decryptWithKey(make([]byte, 17), base64MACFixtures[0].ciphertext); !errors.Is(err, ErrInvalidKey) {
